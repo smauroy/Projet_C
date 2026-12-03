@@ -24,3 +24,4 @@ credentials.json
 credentials.*
 *.key
 *.pem
+data/

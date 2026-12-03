@@ -43,6 +43,15 @@ In the editor, sentences ending with `.`, `?`, `!`, `...` or `…` are translate
 
 ## Configuration
 
+The history directory is configured in `etc/config.ini`:
+
+```ini
+[fichiers]
+historique=data/
+```
+
+The directory is relative to the application's working directory and is created when the app starts. `history.bin` stores original and translated UTF-8 text with the language labels; `history.txt` is its readable export. Generated histories are ignored by Git. To keep an existing history, set `historique` to its directory; AutoTranslate does not migrate or remove old history files.
+
 The local service uses `127.0.0.1` and port 5000 by default. If that port is in use, AutoTranslate selects another free loopback port and sets `AUTOTRANSLATE_API_URL` only for the application process. To choose a preferred local port:
 
 ```bash

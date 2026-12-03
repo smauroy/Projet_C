@@ -1,183 +1,176 @@
-
 #include "storage/save.h"
+
+#include <errno.h>
+#include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Fonction de sauvegarde */
-int save_translation(const char *original, const char *translated, const char *source_language, const char *target_language) {
-    
-    /* Vérification des données */
-    if (original == NULL || translated == NULL ||
-        source_language == NULL || target_language == NULL)
+/* Les limites historiques sont conservées pour lire les fichiers existants. */
+#define HISTORY_TEXT_LIMIT 10000
+#define HISTORY_LANGUAGE_LIMIT 100
+
+static gboolean
+history_paths(const char *history_dir, gchar **binary_path, gchar **text_path)
+{
+    if (history_dir == NULL || *history_dir == '\0' ||
+        g_mkdir_with_parents(history_dir, 0700) != 0)
+        return FALSE;
+
+    *binary_path = g_build_filename(history_dir, "history.bin", NULL);
+    *text_path = g_build_filename(history_dir, "history.txt", NULL);
+    return *binary_path != NULL && *text_path != NULL;
+}
+
+int
+save_initialize_history(const char *history_dir)
+{
+    return export_history_to_txt(history_dir);
+}
+
+int
+save_translation(const char *original, const char *translated,
+                 const char *source_language, const char *target_language,
+                 const char *history_dir)
+{
+    gchar *binary_path = NULL;
+    gchar *text_path = NULL;
+    FILE *file;
+    int lengths[4];
+    gboolean success;
+
+    if (original == NULL || translated == NULL || source_language == NULL ||
+        target_language == NULL || !g_utf8_validate(original, -1, NULL) ||
+        !g_utf8_validate(translated, -1, NULL) ||
+        !g_utf8_validate(source_language, -1, NULL) ||
+        !g_utf8_validate(target_language, -1, NULL))
         return 1;
 
-    /* Vérification des limites de taille */
-    if (strlen(original) >= 10000 ||
-        strlen(translated) >= 10000 ||
-        strlen(source_language) >= 100 ||
-        strlen(target_language) >= 100)
+    lengths[0] = (int)strlen(original);
+    lengths[1] = (int)strlen(translated);
+    lengths[2] = (int)strlen(source_language);
+    lengths[3] = (int)strlen(target_language);
+    if (lengths[0] >= HISTORY_TEXT_LIMIT ||
+        lengths[1] >= HISTORY_TEXT_LIMIT ||
+        lengths[2] >= HISTORY_LANGUAGE_LIMIT ||
+        lengths[3] >= HISTORY_LANGUAGE_LIMIT ||
+        !history_paths(history_dir, &binary_path, &text_path)) {
+        g_free(binary_path);
+        g_free(text_path);
         return 1;
-
-    /* Ouverture du fichier en ajout binaire */
-    FILE *f = fopen("src/storage/history.bin", "ab");
-
-    if (f == NULL)
-        return 1;
-
-    /* Calcul de la taille de chaque chaîne de caractères */
-    int original_size = strlen(original);
-    int translated_size = strlen(translated);
-    int source_size = strlen(source_language);
-    int target_size = strlen(target_language);
-
-    /* Enregistrement des tailles dans le fichier binaire */
-    /* Indispensable pour une retranscription claire de l'historique */
-    int success =
-        fwrite(&original_size, sizeof(int), 1, f) == 1 &&
-        fwrite(&translated_size, sizeof(int), 1, f) == 1 &&
-        fwrite(&source_size, sizeof(int), 1, f) == 1 &&
-        fwrite(&target_size, sizeof(int), 1, f) == 1;
-
-    /* Enregistrement du contenu des chaînes de caractères */
-    if (success) {
-        success =
-            fwrite(original, sizeof(char), original_size, f) == (size_t)original_size &&
-            fwrite(translated, sizeof(char), translated_size, f) == (size_t)translated_size &&
-            fwrite(source_language, sizeof(char), source_size, f) == (size_t)source_size &&
-            fwrite(target_language, sizeof(char), target_size, f) == (size_t)target_size;
     }
+    g_free(text_path);
 
-    /* Fermeture du fichier */
-    if (fclose(f) != 0)
-        success = 0;
+    file = fopen(binary_path, "ab");
+    g_free(binary_path);
+    if (file == NULL)
+        return 1;
 
+    /* The length-prefixed record layout remains compatible with existing files. */
+    success = fwrite(lengths, sizeof(lengths[0]), G_N_ELEMENTS(lengths), file) ==
+        G_N_ELEMENTS(lengths);
+    if (success) {
+        const char *values[4] = {
+            original, translated, source_language, target_language
+        };
+        for (guint i = 0; i < G_N_ELEMENTS(values); i++) {
+            if (fwrite(values[i], 1, (size_t)lengths[i], file) !=
+                (size_t)lengths[i]) {
+                success = FALSE;
+                break;
+            }
+        }
+    }
+    if (fclose(file) != 0)
+        success = FALSE;
     if (!success)
         return 1;
 
-    return export_history_to_txt();
+    return export_history_to_txt(history_dir);
 }
 
-
-/* Fonction de retranscription du fichier binaire vers le fichier texte */
-int export_history_to_txt(void)
+/* Rebuild the readable export only after the complete binary file validates. */
+int
+export_history_to_txt(const char *history_dir)
 {
-    /* Ouverture du fichier binaire en lecture */
-    FILE *bin = fopen("src/storage/history.bin", "rb");
+    gchar *binary_path = NULL;
+    gchar *text_path = NULL;
+    FILE *binary = NULL;
+    GString *rendered = NULL;
+    gboolean success = TRUE;
 
-    /* Ouverture du fichier texte en écriture */
-    FILE *txt = fopen("src/storage/history.txt", "w");
-
-    /* Vérifie que les deux fichiers ont bien été ouverts */
-    if (bin == NULL || txt == NULL) {
-        if (bin != NULL) fclose(bin);
-        if (txt != NULL) fclose(txt);
+    if (!history_paths(history_dir, &binary_path, &text_path)) {
+        g_free(binary_path);
+        g_free(text_path);
         return 1;
     }
 
-    /* Tableau contenant les tailles des quatre chaînes */
-    int sizes[4];
+    binary = fopen(binary_path, "rb");
+    if (binary == NULL && errno != ENOENT)
+        success = FALSE;
+    rendered = g_string_new(NULL);
 
-    /* Parcourt les enregistrements présents dans le fichier binaire */
-    while (fread(&sizes[0], sizeof(int), 1, bin) == 1) {
-
-        /* Récupère les trois autres tailles enregistrées */
-        if (fread(&sizes[1], sizeof(int), 3, bin) != 3) {
-            fclose(bin);
-            fclose(txt);
-            return 1;
+    while (success && binary != NULL) {
+        int lengths[4];
+        size_t first_bytes = fread(&lengths[0], 1, sizeof(lengths[0]), binary);
+        if (first_bytes == 0) {
+            if (ferror(binary))
+                success = FALSE;
+            break;
+        }
+        if (first_bytes != sizeof(lengths[0])) {
+            success = FALSE;
+            break;
+        }
+        if (fread(&lengths[1], sizeof(lengths[1]), 3, binary) != 3) {
+            success = FALSE;
+            break;
+        }
+        if (lengths[0] < 0 || lengths[0] >= HISTORY_TEXT_LIMIT ||
+            lengths[1] < 0 || lengths[1] >= HISTORY_TEXT_LIMIT ||
+            lengths[2] < 0 || lengths[2] >= HISTORY_LANGUAGE_LIMIT ||
+            lengths[3] < 0 || lengths[3] >= HISTORY_LANGUAGE_LIMIT) {
+            success = FALSE;
+            break;
         }
 
-        /* Vérifie que les tailles correspondent aux limites définies */
-        /* Évite notamment les tailles négatives ou trop importantes */
-        if (sizes[0] < 0 || sizes[0] >= 10000 ||
-            sizes[1] < 0 || sizes[1] >= 10000 ||
-            sizes[2] < 0 || sizes[2] >= 100 ||
-            sizes[3] < 0 || sizes[3] >= 100) {
-            fclose(bin);
-            fclose(txt);
-            return 1;
-        }
-
-        /* Tableau de pointeurs destiné à contenir les quatre chaînes */
-        char *texts[4];
-
-        /* Alloue dynamiquement la mémoire nécessaire à chaque chaîne */
-        /* On ajoute 1 octet pour pouvoir placer le caractère '\0' */
-        for (int i = 0; i < 4; i++) {
-            texts[i] = malloc((size_t)sizes[i] + 1);
-
-            /* Vérifie que l'allocation mémoire a réussi */
-            if (texts[i] == NULL) {
-
-                /* Libère les mémoires déjà allouées */
-                for (int j = 0; j < i; j++)
-                    free(texts[j]);
-
-                fclose(bin);
-                fclose(txt);
-                return 1;
-            }
-        }
-
-        /* Indique si la lecture des quatre chaînes s'effectue correctement */
-        int success = 1;
-
-        /* Lit successivement les quatre chaînes dans le fichier binaire */
-        for (int i = 0; i < 4; i++) {
-
-            /* Vérifie que le nombre d'octets lus correspond à la taille attendue */
-            if (fread(texts[i], 1, (size_t)sizes[i], bin) != (size_t)sizes[i]) {
-                success = 0;
+        char *values[4] = {NULL, NULL, NULL, NULL};
+        for (guint i = 0; i < G_N_ELEMENTS(values); i++) {
+            values[i] = malloc((size_t)lengths[i] + 1);
+            if (values[i] == NULL) {
+                success = FALSE;
                 break;
             }
-
-            /* Ajoute le caractère de fin de chaîne pour permettre son utilisation en C */
-            texts[i][sizes[i]] = '\0';
+            if (fread(values[i], 1, (size_t)lengths[i], binary) !=
+                (size_t)lengths[i]) {
+                success = FALSE;
+                break;
+            }
+            values[i][lengths[i]] = '\0';
+            if (!g_utf8_validate(values[i], lengths[i], NULL)) {
+                success = FALSE;
+                break;
+            }
         }
 
-        /* Vérifie que toutes les chaînes ont bien été récupérées */
-        if (!success) {
-
-            /* Libère la mémoire des quatre chaînes */
-            for (int i = 0; i < 4; i++)
-                free(texts[i]);
-
-            fclose(bin);
-            fclose(txt);
-            return 1;
+        if (success) {
+            g_string_append_printf(rendered,
+                "Original : %s\nTraduction : %s\n"
+                "Langue source : %s\nLangue cible : %s\n\n",
+                values[0], values[1], values[2], values[3]);
         }
-
-        /* Retranscrit les informations dans le fichier texte */
-        /* Les indices correspondent aux données enregistrées :
-           0 : texte original
-           1 : traduction
-           2 : langue source
-           3 : langue cible */
-        int write_success = fprintf(txt,
-            "Original : %s\n"
-            "Traduction : %s\n"
-            "Langue source : %s\n"
-            "Langue cible : %s\n\n",
-            texts[0], texts[1], texts[2], texts[3]) >= 0;
-
-        /* Libère la mémoire utilisée par les quatre chaînes */
-        for (int i = 0; i < 4; i++)
-            free(texts[i]);
-
-        if (!write_success) {
-            fclose(bin);
-            fclose(txt);
-            return 1;
-        }
+        for (guint i = 0; i < G_N_ELEMENTS(values); i++)
+            free(values[i]);
     }
 
-    /* Ferme les deux fichiers */
-    fclose(bin);
+    if (binary != NULL && fclose(binary) != 0)
+        success = FALSE;
+    if (success && !g_file_set_contents(text_path, rendered->str,
+                                       (gssize)rendered->len, NULL))
+        success = FALSE;
 
-    if (fclose(txt) != 0)
-        return 1;
-
-    /* Retourne 0 si la retranscription s'est déroulée correctement */
-    return 0;
+    g_string_free(rendered, TRUE);
+    g_free(binary_path);
+    g_free(text_path);
+    return success ? 0 : 1;
 }
