@@ -10,7 +10,7 @@
 
 1. Lancer `make run` et choisir Français → Vietnamien.
 2. Saisir `Bonjour` : aucune requête automatique n'est envoyée, car le point manque.
-3. Ajouter `.`. Après la courte pause de traitement, la traduction apparaît sous le texte original.
+3. Ajouter `.`. Après la courte pause de traitement, la traduction apparaît sous le texte original. Les terminaisons `?`, `!`, `...` et `…` sont également reconnues.
 4. Pendant la requête, continuer à saisir ` Je suis étudiant`. L'éditeur reste interactif.
 5. Ajouter `.` : seule cette nouvelle phrase doit être ajoutée à la file.
 6. Remplacer `étudiant` par `développeur` et terminer la phrase. La phrase corrigée est retraduite; la première traduction est conservée.
@@ -20,4 +20,4 @@
 10. Fermer puis relancer l'application pour montrer que les fichiers d'historique persistent. L'interface ne possède pas encore de navigateur d'historique.
 11. Montrer `make test`, puis `docs/ARCHITECTURE.md` pour expliquer le parseur, la file, `GTask`, le client HTTP et le service local.
 
-Les traductions peuvent varier. Les frontières automatiques sont actuellement limitées au point; les points d'interrogation, points d'exclamation et abréviations ne déclenchent pas une frontière dédiée.
+Les traductions peuvent varier. Le parseur utilise des heuristiques simples pour les abréviations, les nombres, URL et adresses e-mail; il ne remplace pas une analyse linguistique complète.
