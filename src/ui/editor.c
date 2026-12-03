@@ -3,6 +3,7 @@
 #include "../api/translator.h"
 #include "core/sentence_parser.h"
 #include "storage/save.h"
+#include "core/config.h"
 
 typedef struct {
     gchar *text;
@@ -35,6 +36,7 @@ typedef struct {
     guint sentence_update_source;
     GPtrArray *sentences;
     GQueue *sentence_queue;
+    Config config;
 } EditorState;
 
 static const gchar *language_codes[] = {"fr", "vi", "en"};
@@ -201,7 +203,8 @@ translation_finished(GObject *source_object, GAsyncResult *result,
             g_free(sentence->translated);
             sentence->translated = g_strdup(translated);
             if (save_translation(sentence->text, translated,
-                                 request->source_name, request->target_name) != 0)
+                                 request->source_name, request->target_name,
+                                 state->config.historique) != 0)
                 gtk_label_set_text(state->translation_status,
                                    "Traduction terminée, mais l'historique n'a pas pu être enregistré.");
         } else if (error != NULL) {
@@ -399,8 +402,8 @@ manual_translation_finished(GObject *source_object, GAsyncResult *result,
     gtk_text_buffer_set_text(
         gtk_text_view_get_buffer(state->result), translated, -1);
     if (save_translation(request->text, translated,
-                         request->source_name,
-                         request->target_name) == 0) {
+                         request->source_name, request->target_name,
+                         state->config.historique) == 0) {
         gtk_label_set_text(state->translation_status,
                            "Traduction terminée et ajoutée à l'historique.");
     } else {
@@ -477,11 +480,14 @@ on_translate_clicked(GtkButton *button, gpointer user_data)
 }
 
 GtkWidget *
-editor_new(void)
+editor_new(const Config *config)
 {
     static const gchar * const languages[] = {
         "Français", "Vietnamien", "Anglais", NULL
     };
+    /* Vérifie que la configuration a bien été transmise */
+    if (config == NULL)
+        return NULL;
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     GtkWidget *language_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     GtkWidget *source;
@@ -548,6 +554,7 @@ editor_new(void)
 
     state = g_new0(EditorState, 1);
     state->root = root;
+    state->config = *config;
     state->input = GTK_TEXT_VIEW(source_view);
     state->result = GTK_TEXT_VIEW(result_view);
     state->source = GTK_DROP_DOWN(source);

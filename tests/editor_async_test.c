@@ -175,6 +175,7 @@ test_async_success_and_api_failure(void)
     guint16 port;
     GtkWidget *window;
     GtkWidget *editor;
+    Config config = { .historique = "src/storage" };
     EditorWidgets widgets = {0};
     MockServer success = { .status = 200,
         .body = "{\"translatedText\":\"Xin chào\"}", .delay_ms = 300 };
@@ -232,7 +233,7 @@ test_async_success_and_api_failure(void)
     }
 
     window = gtk_window_new();
-    editor = editor_new();
+    editor = editor_new(&config);
     gtk_window_set_child(GTK_WINDOW(window), editor);
     find_widgets(editor, &widgets);
     g_assert_nonnull(widgets.input);
