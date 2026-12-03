@@ -10,7 +10,14 @@ typedef struct {
     gchar *target_language;
     gchar *source_name;
     gchar *target_name;
+    guint sentence_id;
 } TranslationRequest;
+
+typedef struct {
+    guint id;
+    gchar *text;
+    gchar *translated;
+} SentenceTranslation;
 
 typedef struct {
     GtkWidget *root;
@@ -24,10 +31,77 @@ typedef struct {
     GtkLabel *sentence_status;
     gboolean request_in_flight;
     gboolean changing_languages;
+    guint next_sentence_id;
+    guint sentence_update_source;
+    GPtrArray *sentences;
+    GQueue *sentence_queue;
 } EditorState;
 
 static const gchar *language_codes[] = {"fr", "vi", "en"};
 static const gchar *language_names[] = {"Français", "Vietnamien", "Anglais"};
+
+static void start_next_sentence(EditorState *state);
+static guint selected_language(GtkDropDown *dropdown);
+static gchar *get_text(GtkTextView *view);
+static void translation_request_free(gpointer data);
+static void translate_in_worker(GTask *task, gpointer source_object,
+                                gpointer task_data, GCancellable *cancellable);
+
+static void
+sentence_translation_free(gpointer data)
+{
+    SentenceTranslation *sentence = data;
+    if (sentence == NULL)
+        return;
+    g_free(sentence->text);
+    g_free(sentence->translated);
+    g_free(sentence);
+}
+
+static SentenceTranslation *
+find_sentence(EditorState *state, guint id)
+{
+    for (guint i = 0; i < state->sentences->len; i++) {
+        SentenceTranslation *sentence = g_ptr_array_index(state->sentences, i);
+        if (sentence->id == id)
+            return sentence;
+    }
+    return NULL;
+}
+
+static gboolean
+sentence_is_still_completed(EditorState *state, const gchar *text)
+{
+    gchar *current = get_text(state->input);
+    GPtrArray *completed = sentence_parser_extract_completed(current);
+    gboolean found = FALSE;
+    for (guint i = 0; i < completed->len; i++) {
+        if (g_str_equal(g_ptr_array_index(completed, i), text)) {
+            found = TRUE;
+            break;
+        }
+    }
+    g_ptr_array_unref(completed);
+    g_free(current);
+    return found;
+}
+
+static void
+render_sentence_translations(EditorState *state)
+{
+    GString *output = g_string_new(NULL);
+    for (guint i = 0; i < state->sentences->len; i++) {
+        SentenceTranslation *sentence = g_ptr_array_index(state->sentences, i);
+        if (sentence->translated == NULL)
+            continue;
+        if (output->len > 0)
+            g_string_append_c(output, ' ');
+        g_string_append(output, sentence->translated);
+    }
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(state->result),
+                             output->str, (gint)output->len);
+    g_string_free(output, TRUE);
+}
 
 static gchar *
 get_text(GtkTextView *view)
@@ -40,8 +114,8 @@ get_text(GtkTextView *view)
     return gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
 }
 
-static void
-on_source_changed(GtkTextBuffer *buffer, gpointer user_data)
+static gboolean
+refresh_sentences(gpointer user_data)
 {
     EditorState *state = user_data;
     GtkTextIter start;
@@ -49,7 +123,10 @@ on_source_changed(GtkTextBuffer *buffer, gpointer user_data)
     gchar *text;
     GPtrArray *sentences;
     gchar *status;
+    GPtrArray *updated;
 
+    state->sentence_update_source = 0;
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(state->input);
     gtk_text_buffer_get_bounds(buffer, &start, &end);
     text = gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
     sentences = sentence_parser_extract_completed(text);
@@ -59,9 +136,124 @@ on_source_changed(GtkTextBuffer *buffer, gpointer user_data)
                              sentences->len == 1 ? "" : "s");
     gtk_label_set_text(state->sentence_status, status);
 
+    updated = g_ptr_array_new_with_free_func(sentence_translation_free);
+    for (guint i = 0; i < sentences->len; i++) {
+        const gchar *text = g_ptr_array_index(sentences, i);
+        SentenceTranslation *match = NULL;
+        for (guint j = 0; j < state->sentences->len; j++) {
+            SentenceTranslation *candidate = g_ptr_array_index(state->sentences, j);
+            if (candidate != NULL && g_str_equal(candidate->text, text)) {
+                match = candidate;
+                g_ptr_array_index(state->sentences, j) = NULL;
+                break;
+            }
+        }
+        if (match == NULL) {
+            match = g_new0(SentenceTranslation, 1);
+            match->id = ++state->next_sentence_id;
+            match->text = g_strdup(text);
+            g_queue_push_tail(state->sentence_queue,
+                              GUINT_TO_POINTER(match->id));
+        }
+        g_ptr_array_add(updated, match);
+    }
+    g_ptr_array_unref(state->sentences);
+    state->sentences = updated;
+    render_sentence_translations(state);
+    if (!g_queue_is_empty(state->sentence_queue))
+        start_next_sentence(state);
+
     g_free(status);
     g_ptr_array_unref(sentences);
     g_free(text);
+    return G_SOURCE_REMOVE;
+}
+
+static void
+on_source_changed(GtkTextBuffer *buffer, gpointer user_data)
+{
+    EditorState *state = user_data;
+    (void)buffer;
+    if (state->sentence_update_source != 0)
+        g_source_remove(state->sentence_update_source);
+    state->sentence_update_source = g_timeout_add(120, refresh_sentences, state);
+}
+
+static void
+translation_finished(GObject *source_object, GAsyncResult *result,
+                     gpointer user_data)
+{
+    EditorState *state = user_data;
+    GTask *task = G_TASK(result);
+    TranslationRequest *request = g_task_get_task_data(task);
+    GError *error = NULL;
+    gchar *translated = g_task_propagate_pointer(task, &error);
+    SentenceTranslation *sentence = find_sentence(state, request->sentence_id);
+
+    state->request_in_flight = FALSE;
+    if (sentence != NULL &&
+        sentence_is_still_completed(state, sentence->text) &&
+        g_str_equal(language_codes[selected_language(state->source)],
+                    request->source_language) &&
+        g_str_equal(language_codes[selected_language(state->target)],
+                    request->target_language)) {
+        if (translated != NULL) {
+            g_free(sentence->translated);
+            sentence->translated = g_strdup(translated);
+            if (save_translation(sentence->text, translated,
+                                 request->source_name, request->target_name) != 0)
+                gtk_label_set_text(state->translation_status,
+                                   "Traduction terminée, mais l'historique n'a pas pu être enregistré.");
+        } else if (error != NULL) {
+            gchar *message = g_strdup_printf("Échec de la traduction : %s", error->message);
+            gtk_label_set_text(state->translation_status, message);
+            g_free(message);
+        }
+        render_sentence_translations(state);
+    }
+    g_clear_error(&error);
+    g_free(translated);
+    (void)source_object;
+    start_next_sentence(state);
+}
+
+static void
+start_next_sentence(EditorState *state)
+{
+    if (state->request_in_flight)
+        return;
+    while (!g_queue_is_empty(state->sentence_queue)) {
+        guint id = GPOINTER_TO_UINT(g_queue_pop_head(state->sentence_queue));
+        SentenceTranslation *sentence = find_sentence(state, id);
+        TranslationRequest *request;
+        GTask *task;
+        guint source_index, target_index;
+        if (sentence == NULL || sentence->translated != NULL)
+            continue;
+
+        source_index = selected_language(state->source);
+        target_index = selected_language(state->target);
+        if (source_index == target_index) {
+            gtk_label_set_text(state->translation_status,
+                               "Choisissez deux langues différentes.");
+            return;
+        }
+        request = g_new0(TranslationRequest, 1);
+        request->text = g_strdup(sentence->text);
+        request->source_language = g_strdup(language_codes[source_index]);
+        request->target_language = g_strdup(language_codes[target_index]);
+        request->source_name = g_strdup(language_names[source_index]);
+        request->target_name = g_strdup(language_names[target_index]);
+        request->sentence_id = id;
+        state->request_in_flight = TRUE;
+        gtk_label_set_text(state->translation_status, "Traduction en cours…");
+        task = g_task_new(G_OBJECT(state->root), NULL, translation_finished, state);
+        g_task_set_task_data(task, request, translation_request_free);
+        g_task_run_in_thread(task, translate_in_worker);
+        g_object_unref(task);
+        return;
+    }
+    gtk_label_set_text(state->translation_status, "Prêt.");
 }
 
 static GtkWidget *
@@ -120,6 +312,11 @@ on_language_changed(GObject *object, GParamSpec *pspec, gpointer user_data)
                                    (selected + 1) % G_N_ELEMENTS(language_codes));
         state->changing_languages = FALSE;
     }
+
+    g_ptr_array_set_size(state->sentences, 0);
+    g_queue_clear(state->sentence_queue);
+    render_sentence_translations(state);
+    on_source_changed(gtk_text_view_get_buffer(state->input), state);
 }
 
 static void
@@ -161,8 +358,8 @@ translate_in_worker(GTask *task, gpointer source_object, gpointer task_data,
 }
 
 static void
-translation_finished(GObject *source_object, GAsyncResult *result,
-                     gpointer user_data)
+manual_translation_finished(GObject *source_object, GAsyncResult *result,
+                            gpointer user_data)
 {
     EditorState *state = user_data;
     GTask *task = G_TASK(result);
@@ -181,6 +378,21 @@ translation_finished(GObject *source_object, GAsyncResult *result,
         gtk_label_set_text(state->translation_status, message);
         g_free(message);
         g_clear_error(&error);
+        if (!g_queue_is_empty(state->sentence_queue))
+            start_next_sentence(state);
+        return;
+    }
+
+    gchar *current_text = get_text(state->input);
+    guint source_index = selected_language(state->source);
+    guint target_index = selected_language(state->target);
+    gboolean still_current = g_str_equal(current_text, request->text) &&
+        g_str_equal(language_codes[source_index], request->source_language) &&
+        g_str_equal(language_codes[target_index], request->target_language);
+    g_free(current_text);
+    if (!still_current) {
+        g_free(translated);
+        start_next_sentence(state);
         return;
     }
 
@@ -197,7 +409,20 @@ translation_finished(GObject *source_object, GAsyncResult *result,
     }
 
     g_free(translated);
+    if (!g_queue_is_empty(state->sentence_queue))
+        start_next_sentence(state);
     (void)source_object;
+}
+
+static void
+editor_state_free(gpointer data)
+{
+    EditorState *state = data;
+    if (state->sentence_update_source != 0)
+        g_source_remove(state->sentence_update_source);
+    g_ptr_array_unref(state->sentences);
+    g_queue_free(state->sentence_queue);
+    g_free(state);
 }
 
 static void
@@ -245,7 +470,7 @@ on_translate_clicked(GtkButton *button, gpointer user_data)
     gtk_label_set_text(state->translation_status, "Traduction en cours…");
 
     /* The task keeps the root widget alive until its main-thread callback runs. */
-    task = g_task_new(G_OBJECT(state->root), NULL, translation_finished, state);
+    task = g_task_new(G_OBJECT(state->root), NULL, manual_translation_finished, state);
     g_task_set_task_data(task, request, translation_request_free);
     g_task_run_in_thread(task, translate_in_worker);
     g_object_unref(task);
@@ -331,9 +556,11 @@ editor_new(void)
     state->spinner = GTK_SPINNER(spinner);
     state->translation_status = GTK_LABEL(translation_status);
     state->sentence_status = GTK_LABEL(sentence_status);
+    state->sentences = g_ptr_array_new_with_free_func(sentence_translation_free);
+    state->sentence_queue = g_queue_new();
 
     g_object_set_data_full(G_OBJECT(root), "autotranslate-editor-state",
-                           state, g_free);
+                           state, editor_state_free);
     g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(source_view)),
                      "changed", G_CALLBACK(on_source_changed), state);
     g_signal_connect(source, "notify::selected",

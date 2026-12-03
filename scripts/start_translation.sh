@@ -171,17 +171,28 @@ if [[ $ready != true ]]; then
     tail -n 60 "$log_file" >&2 || true
     exit 1
 fi
-if [[ ! -f .runtime/models.verified ]]; then
+if [[ ! -f .runtime/models.verified || $mode == prepare ]]; then
     echo "Checking real translations for fr, en and vi; initial model downloads may take several minutes."
     if ! health_check translations; then
         echo "One or more required language directions failed. Check Internet access and .runtime/logs/libretranslate.log." >&2
         exit 1
     fi
     touch .runtime/models.verified
-    else
-    # Validate that the cached model set still works, including pivot routes.
-    if ! health_check translations; then
-        echo "Cached models failed a translation check. Check the service log and run 'make setup' with Internet access." >&2
+else
+    # The first-run smoke test records success. Confirm its four Argos packages
+    # remain present, but avoid running six translations on every app launch.
+    models_present=true
+    shopt -s nullglob
+    for pair in fr_en en_fr en_vi vi_en; do
+        model_files=("$ARGOS_PACKAGES_DIR/translate-${pair}-"*/model/model.bin)
+        if ((${#model_files[@]} == 0)) || [[ ! -s ${model_files[0]} ]]; then
+            models_present=false
+            break
+        fi
+    done
+    shopt -u nullglob
+    if [[ $models_present != true ]]; then
+        echo "The verified Argos model cache is incomplete. Run 'make setup' with Internet access." >&2
         exit 1
     fi
 fi

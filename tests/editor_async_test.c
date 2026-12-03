@@ -10,6 +10,8 @@ typedef struct {
     guint status;
     const gchar *body;
     guint delay_ms;
+    guint request_count;
+    guint accepted_requests;
 } MockServer;
 
 typedef struct {
@@ -26,10 +28,12 @@ serve_translation(gpointer data)
 {
     MockServer *server = data;
     GError *error = NULL;
-    GSocketConnection *connection = g_socket_listener_accept(
-        server->listener, NULL, NULL, &error);
-
-    if (connection != NULL) {
+    guint count = server->request_count > 0 ? server->request_count : 1;
+    for (guint i = 0; i < count; i++) {
+        GSocketConnection *connection = g_socket_listener_accept(
+            server->listener, NULL, NULL, &error);
+        if (connection == NULL)
+            break;
         GOutputStream *output = g_io_stream_get_output_stream(G_IO_STREAM(connection));
         const gchar *reason = server->status == 200 ? "OK" : "Service Unavailable";
         gchar *reply;
@@ -40,11 +44,61 @@ serve_translation(gpointer data)
             server->status, reason, strlen(server->body), server->body);
         g_output_stream_write_all(output, reply, strlen(reply), NULL, NULL, &error);
         g_output_stream_flush(output, NULL, &error);
+        server->accepted_requests++;
         g_free(reply);
         g_object_unref(connection);
+        if (error != NULL)
+            break;
     }
     g_clear_error(&error);
     return NULL;
+}
+
+static gchar *
+read_text(GtkWidget *view)
+{
+    GtkTextIter start, end;
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    gtk_text_buffer_get_bounds(buffer, &start, &end);
+    return gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
+}
+
+static void
+type_character_by_character(GtkWidget *view, const gchar *text)
+{
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    gtk_text_buffer_set_text(buffer, "", 0);
+    for (const gchar *p = text; *p != '\0'; p = g_utf8_next_char(p)) {
+        GtkTextIter end;
+        gtk_text_buffer_get_end_iter(buffer, &end);
+        gtk_text_buffer_insert(buffer, &end, p, (gint)(g_utf8_next_char(p) - p));
+    }
+}
+
+static void
+run_automatic_translation(EditorWidgets *widgets, MockServer *server,
+                          const gchar *input, const gchar *expected_output)
+{
+    GThread *server_thread = g_thread_new("mock-automatic", serve_translation, server);
+    gint64 deadline = g_get_monotonic_time() + 8 * G_TIME_SPAN_SECOND;
+    type_character_by_character(widgets->input, input);
+    while (g_get_monotonic_time() < deadline) {
+        gchar *output = read_text(widgets->result);
+        gboolean done = g_str_equal(output, expected_output) &&
+            !g_str_equal(gtk_label_get_text(GTK_LABEL(widgets->status)),
+                         "Traduction en cours…");
+        g_free(output);
+        if (done)
+            break;
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    g_thread_join(server_thread);
+    gchar *output = read_text(widgets->result);
+    g_assert_cmpstr(output, ==, expected_output);
+    g_assert_cmpuint(server->accepted_requests, ==, server->request_count);
+    g_free(output);
 }
 
 static void
@@ -122,8 +176,24 @@ test_async_success_and_api_failure(void)
     GtkWidget *window;
     GtkWidget *editor;
     EditorWidgets widgets = {0};
-    MockServer success = { NULL, 0, 200, "{\"translatedText\":\"Xin chào\"}", 300 };
-    MockServer failure = { NULL, 0, 503, "{}", 300 };
+    MockServer success = { .status = 200,
+        .body = "{\"translatedText\":\"Xin chào\"}", .delay_ms = 300 };
+    MockServer failure = { .status = 503, .body = "{}", .delay_ms = 300 };
+    MockServer automatic = { .status = 200,
+        .body = "{\"translatedText\":\"Xin chào\"}", .delay_ms = 100,
+        .request_count = 2 };
+    MockServer edited = { .status = 200,
+        .body = "{\"translatedText\":\"Bonsoir traduit\"}", .delay_ms = 100,
+        .request_count = 1 };
+    MockServer deleted = { .status = 200,
+        .body = "{\"translatedText\":\"Ne doit pas apparaître\"}",
+        .delay_ms = 400, .request_count = 1 };
+    MockServer burst = { .status = 200,
+        .body = "{\"translatedText\":\"Vraiment ?!\"}", .delay_ms = 100,
+        .request_count = 1 };
+    MockServer replaced = { .status = 200,
+        .body = "{\"translatedText\":\"Vraiment ?\"}", .delay_ms = 100,
+        .request_count = 1 };
 
     old_cwd = g_get_current_dir();
     temporary_directory = g_dir_make_tmp("autotranslate-ui-test-XXXXXX", &error);
@@ -141,6 +211,11 @@ test_async_success_and_api_failure(void)
     g_unsetenv("AUTOTRANSLATE_API_KEY");
     success.listener = listener;
     failure.listener = listener;
+    automatic.listener = listener;
+    edited.listener = listener;
+    deleted.listener = listener;
+    burst.listener = listener;
+    replaced.listener = listener;
 
     if (!gtk_init_check()) {
         g_test_skip("A GTK display is not available in this environment.");
@@ -175,7 +250,6 @@ test_async_success_and_api_failure(void)
     gchar *result_text = gtk_text_buffer_get_text(result_buffer, &start, &end, TRUE);
     g_assert_cmpstr(result_text, ==, "Xin chào");
     g_free(result_text);
-
     history_path = g_build_filename(temporary_directory, "src/storage/history.txt", NULL);
     gchar *history = NULL;
     gsize history_length = 0;
@@ -188,6 +262,61 @@ test_async_success_and_api_failure(void)
     gtk_text_buffer_get_bounds(result_buffer, &start, &end);
     result_text = gtk_text_buffer_get_text(result_buffer, &start, &end, TRUE);
     g_assert_cmpstr(result_text, ==, "Xin chào");
+    g_free(result_text);
+    /* A punctuation burst typed one code point at a time yields one request. */
+    run_automatic_translation(&widgets, &burst, "Vraiment?!", "Vraiment ?!");
+    /* Replacing a final mark invalidates that cached translation. */
+    run_automatic_translation(&widgets, &replaced, "Vraiment?", "Vraiment ?");
+    type_character_by_character(widgets.input, "Vraiment");
+    gint64 punctuation_deadline = g_get_monotonic_time() + 300 * G_TIME_SPAN_MILLISECOND;
+    while (g_get_monotonic_time() < punctuation_deadline) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    result_text = read_text(widgets.result);
+    g_assert_cmpstr(result_text, ==, "");
+    g_free(result_text);
+
+    /* A sentence without a final period stays untranslated. */
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(widgets.input)),
+                             "Texte incomplet", -1);
+    gint64 incomplete_deadline = g_get_monotonic_time() + 300 * G_TIME_SPAN_MILLISECOND;
+    while (g_get_monotonic_time() < incomplete_deadline) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    result_text = read_text(widgets.result);
+    g_assert_cmpstr(result_text, ==, "");
+    g_free(result_text);
+    run_automatic_translation(&widgets, &automatic, "Bonjour. Salut.",
+                              "Xin chào Xin chào");
+    /* Editing only the second phrase retains the first cached translation. */
+    run_automatic_translation(&widgets, &edited, "Bonjour. Bonsoir.",
+                              "Xin chào Bonsoir traduit");
+
+    GThread *deleted_thread = g_thread_new("mock-deleted", serve_translation, &deleted);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(widgets.input)),
+                             "Phrase supprimée.", -1);
+    gint64 delete_deadline = g_get_monotonic_time() + 220 * G_TIME_SPAN_MILLISECOND;
+    while (g_get_monotonic_time() < delete_deadline) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(widgets.input)),
+                             "", -1);
+    g_thread_join(deleted_thread);
+    gint64 callback_deadline = g_get_monotonic_time() + G_TIME_SPAN_SECOND;
+    while (g_get_monotonic_time() < callback_deadline) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    result_text = read_text(widgets.result);
+    g_assert_cmpstr(result_text, ==, "");
+    g_assert_cmpuint(deleted.accepted_requests, ==, 1);
     g_free(result_text);
 
     gtk_window_destroy(GTK_WINDOW(window));

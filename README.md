@@ -1,6 +1,8 @@
 # AutoTranslate
 
-AutoTranslate is a C11 text editor built with GTK4 and GLib. It translates text through a local LibreTranslate service and saves successful translations in a local history.
+AutoTranslate is a C11 writing editor built with GTK4 and GLib. It detects completed sentences as the user types, translates them asynchronously through local LibreTranslate, and displays the translation below the original text. The original document is never replaced.
+
+Completed sentences ending in a period are translated automatically. Unfinished text stays untranslated until a period is added; the **Traduire** button can translate an unfinished document manually. Edits are coalesced briefly, unchanged completed sentences reuse their translation, deleted sentences disappear from the result, and replies for removed sentences or previous language selections are ignored. Source and target language selection is manual.
 
 ## Quick Start
 
@@ -19,3 +21,5 @@ Docker is not required. The application remains written in C11; Python is used o
 Supported Linux distributions: Arch Linux, Ubuntu and Debian. Supported languages: French (`fr`), English (`en`) and Vietnamese (`vi`). LibreTranslate uses direct language models where available and pivots through English for other supported routes.
 
 See [README_SETUP.md](README_SETUP.md) for setup details and troubleshooting. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the application design.
+
+The parser currently treats periods as sentence boundaries and protects decimal points such as `3.14`. It does not implement full linguistic abbreviation detection (`M. Dupont` can be split at `M.`), and `!` and `?` do not yet trigger automatic translation. Source-language auto-detection and an in-app history browser are not implemented; successful translations are persisted in local history files.

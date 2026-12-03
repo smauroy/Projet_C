@@ -45,7 +45,8 @@ jobs:
             libcurl4-openssl-dev \
             libjson-glib-dev \
             python3-venv \
-            python3-pip
+            python3-pip \
+            xvfb
 
       - name: Check setup dependencies without prompting
         run: scripts/install_dependencies.sh --check-only
@@ -64,4 +65,4 @@ jobs:
         run: make check CC=${{ matrix.compiler }}
 
       - name: Test
-        run: make CC=${{ matrix.compiler }} test
+        run: xvfb-run -a make CC=${{ matrix.compiler }} test

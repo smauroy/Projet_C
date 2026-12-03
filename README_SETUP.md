@@ -26,12 +26,15 @@ The first setup requires Internet access for the Python packages and models. Sub
 
 The C application itself stays C11 with GTK4 and GLib. Python is only for LibreTranslate and setup automation. Docker is not required.
 
+In the editor, completed sentences ending with `.` are translated automatically after a short edit-coalescing delay. Text without a final period remains as written until completed; the **Traduire** button is available for a manual whole-document request. The original text remains untouched. `!` and `?` are not currently automatic boundaries, and source-language selection is manual.
+
 ## Commands
 
 | Command | Purpose |
 |---|---|
 | `make` | Check native build dependencies and compile the GTK app. |
 | `make test` | Run deterministic tests; no models, server, Docker or internet needed. |
+| `make test-sanitize` | Run the same unit/UI suite with AddressSanitizer and UndefinedBehaviorSanitizer (leak detection disabled for GTK process-wide allocations). |
 | `make run` | Prepare the local service, launch the app, and clean up its server process on exit. |
 | `make setup` | Prepare system/Python dependencies and download and verify all six language directions. |
 | `make test-integration` | Run six real translations using the managed local service or configured external endpoint. |
@@ -67,3 +70,5 @@ The external service must support `fr`, `en` and `vi`. Keep credentials out of t
 - **GTK is unavailable:** ensure a graphical desktop session is active, then run `make run` from that session.
 
 `make test` uses local simulated HTTP and GTK operations. It does not claim that a real translation provider works; use `make test-integration` for that check.
+
+For a reproducible oral demonstration, follow [docs/DEMO.md](docs/DEMO.md).

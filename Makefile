@@ -20,11 +20,12 @@ PARSER_TEST = build/sentence_parser_test$(EXT)
 HTTP_TEST = build/http_client_test$(EXT)
 TRANSLATOR_TEST = build/translator_test$(EXT)
 EDITOR_TEST = build/editor_async_test$(EXT)
+SANITIZE_FLAGS = -fsanitize=address,undefined -fno-omit-frame-pointer
 TRANSLATE_CLI = build/translate_cli$(EXT)
 APP_SOURCES = src/main.c src/ui/editor.c src/core/sentence_parser.c $(API_SOURCES) src/storage/save.c
 API_SOURCES = src/api/http_client.c src/api/translator.c
 
-.PHONY: all install-deps setup run test test-integration check doctor clean help cli integration build-deps
+.PHONY: all install-deps setup run test test-sanitize test-integration check doctor clean help cli integration build-deps
 # Installation and model preparation mutate shared state and are never parallelized.
 .NOTPARALLEL:
 
@@ -79,6 +80,17 @@ test: check $(PARSER_TEST) $(HTTP_TEST) $(TRANSLATOR_TEST) $(EDITOR_TEST)
 	./$(TRANSLATOR_TEST)
 	./$(EDITOR_TEST)
 
+test-sanitize: build-deps
+	@mkdir -p build/sanitize
+	$(CC) $(CFLAGS) $(SANITIZE_FLAGS) $(GLIB_CFLAGS) -Isrc src/core/sentence_parser.c tests/sentence_parser_test.c -o build/sanitize/sentence_parser_test $(GLIB_LIBS) $(SANITIZE_FLAGS)
+	$(CC) $(CFLAGS) $(SANITIZE_FLAGS) $(ENGINE_CFLAGS) -Isrc src/api/http_client.c tests/http_client_test.c -o build/sanitize/http_client_test $(ENGINE_LIBS) $(SANITIZE_FLAGS)
+	$(CC) $(CFLAGS) $(SANITIZE_FLAGS) $(ENGINE_CFLAGS) -Isrc $(API_SOURCES) tests/translator_test.c -o build/sanitize/translator_test $(ENGINE_LIBS) $(SANITIZE_FLAGS)
+	$(CC) $(CFLAGS) $(SANITIZE_FLAGS) $(GTK_CFLAGS) $(ENGINE_CFLAGS) -Isrc src/ui/editor.c src/core/sentence_parser.c src/storage/save.c $(API_SOURCES) tests/editor_async_test.c -o build/sanitize/editor_async_test $(GTK_LIBS) $(ENGINE_LIBS) $(SANITIZE_FLAGS)
+	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/sanitize/sentence_parser_test
+	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/sanitize/http_client_test
+	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/sanitize/translator_test
+	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/sanitize/editor_async_test
+
 test-integration: all
 	@if [ -n "$$AUTOTRANSLATE_API_URL" ]; then \
 		./scripts/install_dependencies.sh && ./scripts/start_translation.sh --prepare; \
@@ -102,6 +114,7 @@ help:
 	@echo "AutoTranslate targets:"
 	@echo "  make              Check C dependencies and build the GTK4 application"
 	@echo "  make test         Run deterministic, offline unit tests"
+	@echo "  make test-sanitize Run tests with AddressSanitizer and UndefinedBehaviorSanitizer"
 	@echo "  make setup        Prepare dependencies, Python service and local models"
 	@echo "  make run          Prepare and launch the app with local LibreTranslate"
 	@echo "  make test-integration  Run real translations through local/external LibreTranslate"
