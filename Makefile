@@ -34,7 +34,7 @@ TARGET = build/autotranslate$(EXT)
 
 # Définit le fichier source principal du programme.
 SRC = src/main.c
-APP_SOURCES = src/main.c src/ui/editor.c src/storage/save.c src/core/sentence_parser.c
+APP_SOURCES = src/main.c src/ui/editor.c src/core/sentence_parser.c
 PARSER_TEST = build/sentence_parser_test$(EXT)
 
 # Déclare les cibles qui ne représentent pas des fichiers.
@@ -58,7 +58,7 @@ check:
 	$(CC) $(CFLAGS) $(GLIB_CFLAGS) -Isrc -fsyntax-only src/core/sentence_parser.c tests/sentence_parser_test.c
 
 # Compile les tests du découpeur et les lance sans ouvrir de fenêtre.
-$(PARSER_TEST): src/core/sentence_parser.c src/core/sentence_parser.h tests/sentence_parser_test.c
+$(PARSER_TEST): src/core/sentence_parser.c include/core/sentence_parser.h tests/sentence_parser_test.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(GLIB_CFLAGS) -Isrc src/core/sentence_parser.c tests/sentence_parser_test.c -o $@ $(GLIB_LIBS)
 
