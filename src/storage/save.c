@@ -4,7 +4,7 @@
 #include <string.h>
 
 /* Fonction de sauvegarde */
-int save_translation(const char *original, const char *translated, const char *source_language, const char *target_language) {
+int save_translation(const char *original, const char *translated, const char *source_language, const char *target_language, const char *historique) {
     
     /* Vérification des données */
     if (original == NULL || translated == NULL ||
@@ -19,7 +19,14 @@ int save_translation(const char *original, const char *translated, const char *s
         return 1;
 
     /* Ouverture du fichier en ajout binaire */
-    FILE *f = fopen("src/storage/history.bin", "ab");
+    // FILE *f = fopen("data/history.bin", "ab");
+
+    char chemin_bin[512];
+
+    snprintf(chemin_bin, sizeof(chemin_bin),
+         "%shistory.bin", historique);
+
+    FILE *f = fopen(chemin_bin, "ab");
 
     if (f == NULL)
         return 1;
@@ -54,19 +61,33 @@ int save_translation(const char *original, const char *translated, const char *s
     if (!success)
         return 1;
 
-    return export_history_to_txt();
+    return export_history_to_txt(historique);
 }
 
 
 /* Fonction de retranscription du fichier binaire vers le fichier texte */
-int export_history_to_txt(void)
+int export_history_to_txt(const char *historique)
 {
+    
+    char chemin_bin[512];
+    char chemin_txt[512];
+
     /* Ouverture du fichier binaire en lecture */
-    FILE *bin = fopen("src/storage/history.bin", "rb");
+    // FILE *bin = fopen("data/history.bin", "rb");
 
     /* Ouverture du fichier texte en écriture */
-    FILE *txt = fopen("src/storage/history.txt", "w");
+    // FILE *txt = fopen("data/history.txt", "w");
+    
+    snprintf(chemin_bin, sizeof(chemin_bin),
+         "%shistory.bin", historique);
 
+    snprintf(chemin_txt, sizeof(chemin_txt),
+         "%shistory.txt", historique);
+
+    FILE *bin = fopen(chemin_bin, "rb");
+    FILE *txt = fopen(chemin_txt, "w");
+
+    
     /* Vérifie que les deux fichiers ont bien été ouverts */
     if (bin == NULL || txt == NULL) {
         if (bin != NULL) fclose(bin);

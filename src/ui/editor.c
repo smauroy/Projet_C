@@ -2,6 +2,7 @@
 
 #include "core/sentence_parser.h"
 #include "storage/save.h"
+#include "core/config.h"
 
 /* Structure regroupant les widgets nécessaires au fonctionnement de l'éditeur */
 typedef struct {
@@ -9,6 +10,7 @@ typedef struct {
     GtkTextView *input;
     GtkLabel *status;
     GtkDropDown *source, *target;
+    Config config;
 } EditorState;
 
 /* Récupère le texte contenu dans le buffer de la zone de saisie */
@@ -171,7 +173,7 @@ clicked_and_translate(GtkButton *button, gpointer user_data)
     const char *target_language = languages[target_index];
 
     /* Enregistre les informations lorsqu'on clique sur le bouton de Traduction */
-    int save_action = save_translation(original, translated, source_language, target_language);
+    int save_action = save_translation(original, translated, source_language, target_language, state->config.historique);
 
     if (save_action == 0)
         g_print("Traduction sauvegardée !\n");
@@ -184,8 +186,13 @@ clicked_and_translate(GtkButton *button, gpointer user_data)
 
 /* Crée et initialise l'ensemble de l'interface graphique de l'application */
 GtkWidget *
-editor_new(void)
+editor_new(const Config *config)
 {
+    
+    /* Vérifie que la configuration a bien été transmise */
+    if (config == NULL)
+        return NULL;
+
     /* La fenêtre principale reçoit cette boîte comme interface complète. */
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     /* Définit les marges */
@@ -255,6 +262,7 @@ editor_new(void)
     /* L'état reste valide aussi longtemps que la boîte existe. */
     EditorState *state = g_new0(EditorState, 1);
     /* Associe à la structure les widgets nécessaires à la mise à jour de l'aperçu */
+    state->config = *config;
     state->preview = GTK_TEXT_VIEW(preview_view);
     state->input = GTK_TEXT_VIEW(source_view);
     state->status = GTK_LABEL(status_label);

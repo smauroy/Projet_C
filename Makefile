@@ -34,7 +34,7 @@ TARGET = build/autotranslate$(EXT)
 
 # Définit le fichier source principal du programme.
 SRC = src/main.c
-APP_SOURCES = src/main.c src/ui/editor.c src/core/sentence_parser.c
+APP_SOURCES = src/main.c src/ui/editor.c src/core/sentence_parser.c src/storage/save.c src/core/config.c
 PARSER_TEST = build/sentence_parser_test$(EXT)
 
 # Déclare les cibles qui ne représentent pas des fichiers.

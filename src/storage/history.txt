@@ -1,0 +1,5 @@
+Original : Bonjour
+Traduction : Traduction en cours...
+Langue source : Français
+Langue cible : Vietnamien
+
