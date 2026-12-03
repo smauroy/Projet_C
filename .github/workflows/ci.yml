@@ -65,4 +65,6 @@ jobs:
         run: make check CC=${{ matrix.compiler }}
 
       - name: Test
+        env:
+          GTK_A11Y: none
         run: xvfb-run -a make CC=${{ matrix.compiler }} test
