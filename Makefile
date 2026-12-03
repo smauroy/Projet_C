@@ -9,7 +9,8 @@ CC = gcc
 # -Wextra     : active des avertissements supplémentaires.
 # -Wpedantic  : vérifie le respect strict de la norme C.
 # -g          : ajoute les informations de débogage.
-CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -g
+# -Iinclude   : indique à gcc où trouver les fichier h.
+CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -g -Iinclude
 
 # Récupère les options de compilation nécessaires pour GTK4.
 GTK_CFLAGS = $(shell pkg-config --cflags gtk4)
@@ -33,7 +34,7 @@ TARGET = build/autotranslate$(EXT)
 
 # Définit le fichier source principal du programme.
 SRC = src/main.c
-APP_SOURCES = src/main.c src/ui/editor.c src/core/sentence_parser.c
+APP_SOURCES = src/main.c src/ui/editor.c src/storage/save.c src/core/sentence_parser.c
 PARSER_TEST = build/sentence_parser_test$(EXT)
 
 # Déclare les cibles qui ne représentent pas des fichiers.

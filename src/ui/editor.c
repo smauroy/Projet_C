@@ -1,7 +1,7 @@
-#include "editor.h"
+#include "ui/editor.h"
 
-#include "../core/sentence_parser.h"
-#include "../storage/save.h"
+#include "core/sentence_parser.h"
+#include "storage/save.h"
 
 /* Structure regroupant les widgets nécessaires au fonctionnement de l'éditeur */
 typedef struct {

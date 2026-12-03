@@ -1,4 +1,4 @@
-#include "sentence_parser.h"
+#include "core/sentence_parser.h"
 
 static gchar *
 trim_sentence(const gchar *start, const gchar *end)
