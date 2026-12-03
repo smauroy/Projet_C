@@ -1,0 +1,70 @@
+name: CI - C11 Build and Tests
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'release/**'
+      - 'hotfix/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build-test (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install GTK4 and C development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            clang \
+            pkg-config \
+            libgtk-4-dev \
+            libglib2.0-dev \
+            libcurl4-openssl-dev \
+            libjson-glib-dev \
+            python3-venv \
+            python3-pip \
+            xvfb
+
+      - name: Check setup dependencies without prompting
+        run: scripts/install_dependencies.sh --check-only
+
+      - name: Verify GTK4 and GLib
+        run: |
+          pkg-config --modversion gtk4
+          pkg-config --modversion glib-2.0
+          pkg-config --modversion libcurl
+          pkg-config --modversion json-glib-1.0
+
+      - name: Build
+        run: make clean && make CC=${{ matrix.compiler }}
+
+      - name: Check
+        run: make check CC=${{ matrix.compiler }}
+
+      - name: Test
+        env:
+          GTK_A11Y: none
+        run: xvfb-run -a make CC=${{ matrix.compiler }} test

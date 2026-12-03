@@ -1,0 +1,27 @@
+build/
+.venv
+.venv.next.*
+.runtime/
+
+# Local model archives, Python runtimes, caches and service output
+models/
+*.argosmodel
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+
+# Personal translation history and credentials
+src/storage/history.bin
+src/storage/history.txt
+src/storage/history.*
+.env
+.env.*
+!.env.example
+.secrets/
+credentials.json
+credentials.*
+*.key
+*.pem
+data/
