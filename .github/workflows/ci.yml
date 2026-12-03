@@ -41,12 +41,22 @@ jobs:
             clang \
             pkg-config \
             libgtk-4-dev \
-            libglib2.0-dev
+            libglib2.0-dev \
+            libcurl4-openssl-dev \
+            libjson-glib-dev \
+            python3-venv \
+            python3-pip \
+            xvfb
+
+      - name: Check setup dependencies without prompting
+        run: scripts/install_dependencies.sh --check-only
 
       - name: Verify GTK4 and GLib
         run: |
           pkg-config --modversion gtk4
           pkg-config --modversion glib-2.0
+          pkg-config --modversion libcurl
+          pkg-config --modversion json-glib-1.0
 
       - name: Build
         run: make clean && make CC=${{ matrix.compiler }}
@@ -55,4 +65,6 @@ jobs:
         run: make check CC=${{ matrix.compiler }}
 
       - name: Test
-        run: make CC=${{ matrix.compiler }} test
+        env:
+          GTK_A11Y: none
+        run: xvfb-run -a make CC=${{ matrix.compiler }} test
