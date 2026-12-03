@@ -1,6 +1,6 @@
 #include <glib.h>
 
-#include "../src/core/sentence_parser.h"
+#include "core/sentence_parser.h"
 
 static void
 assert_sentences(const gchar *input, const gchar *const *expected,

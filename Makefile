@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -g
+CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -g -Iinclude
 GTK_PACKAGE = gtk4
 ENGINE_PACKAGES = glib-2.0 libcurl json-glib-1.0
 GTK_CFLAGS = $(shell pkg-config --cflags $(GTK_PACKAGE))
@@ -54,7 +54,7 @@ $(TARGET): $(APP_SOURCES)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) $(ENGINE_CFLAGS) -Isrc $(APP_SOURCES) -o $@ $(GTK_LIBS) $(ENGINE_LIBS)
 
-$(PARSER_TEST): src/core/sentence_parser.c src/core/sentence_parser.h tests/sentence_parser_test.c
+$(PARSER_TEST): src/core/sentence_parser.c include/core/sentence_parser.h tests/sentence_parser_test.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(GLIB_CFLAGS) -Isrc src/core/sentence_parser.c tests/sentence_parser_test.c -o $@ $(GLIB_LIBS)
 
@@ -66,7 +66,7 @@ $(TRANSLATOR_TEST): $(API_SOURCES) src/api/http_client.h src/api/translator.h te
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(ENGINE_CFLAGS) -Isrc $(API_SOURCES) tests/translator_test.c -o $@ $(ENGINE_LIBS)
 
-$(EDITOR_TEST): src/ui/editor.c src/ui/editor.h src/storage/save.c src/storage/save.h $(API_SOURCES) tests/editor_async_test.c
+$(EDITOR_TEST): src/ui/editor.c include/ui/editor.h src/storage/save.c include/storage/save.h $(API_SOURCES) tests/editor_async_test.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(GTK_CFLAGS) $(ENGINE_CFLAGS) -Isrc src/ui/editor.c src/core/sentence_parser.c src/storage/save.c $(API_SOURCES) tests/editor_async_test.c -o $@ $(GTK_LIBS) $(ENGINE_LIBS)
 

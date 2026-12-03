@@ -1,8 +1,8 @@
-#include "editor.h"
+#include "ui/editor.h"
 
 #include "../api/translator.h"
-#include "../core/sentence_parser.h"
-#include "../storage/save.h"
+#include "core/sentence_parser.h"
+#include "storage/save.h"
 
 typedef struct {
     gchar *text;
