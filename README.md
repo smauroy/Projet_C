@@ -1,8 +1,10 @@
 # AutoTranslate
 
-AutoTranslate is a C11 writing editor built with GTK4 and GLib. It detects completed sentences as the user types, translates them asynchronously through local LibreTranslate, and displays the translation below the original text. The original document is never replaced.
+AutoTranslate is a C11 writing editor built with GTK4 and GLib. It detects completed sentences as the user types, translates them asynchronously through LibreTranslate, and displays translations below the original text. The original document stays intact while the user continues writing.
 
-Completed sentences ending in a period are translated automatically. Unfinished text stays untranslated until a period is added; the **Traduire** button can translate an unfinished document manually. Edits are coalesced briefly, unchanged completed sentences reuse their translation, deleted sentences disappear from the result, and replies for removed sentences or previous language selections are ignored. Source and target language selection is manual.
+Automatic sentence endings include `.`, `?`, `!`, `...` and `…`. Punctuation bursts are treated as one ending. A short debounce groups rapid edits, while unchanged sentences keep their cached translations. Removed or edited sentences invalidate obsolete results. The **Traduire** button can translate an unfinished document manually.
+
+The parser uses small UTF-8 heuristics for decimal numbers, common abbreviations, initials, URLs, email addresses, closing quotes and brackets. It is not a full linguistic parser; ambiguous abbreviations and unusual URL punctuation may still need manual translation. Source-language selection is manual.
 
 ## Quick Start
 
@@ -14,12 +16,27 @@ make test
 make run
 ```
 
-`make run` can also be run directly. It checks system dependencies, asks before installing missing packages, builds the application, creates an isolated Python environment, downloads the French, English and Vietnamese models on first use, starts LibreTranslate on `127.0.0.1`, and stops its own service process when the app exits.
+`make run` checks native dependencies, asks before installing missing system packages, builds the application, prepares an isolated Python environment and starts the managed local LibreTranslate service. First setup downloads the French, English and Vietnamese models; later launches reuse the local cache. Docker is not required. The application remains C11; Python is used only for service setup and LibreTranslate.
 
-Docker is not required. The application remains written in C11; Python is used only for the local translation service and setup automation. The first setup needs Internet access for Python packages and translation models. Missing system packages may require sudo approval. Once setup completes, subsequent launches and translations work offline.
+Supported Linux distributions: Arch Linux, Ubuntu and Debian. Supported languages: French (`fr`), English (`en`) and Vietnamese (`vi`). LibreTranslate uses direct model pairs where available and can pivot through English for other directions.
 
-Supported Linux distributions: Arch Linux, Ubuntu and Debian. Supported languages: French (`fr`), English (`en`) and Vietnamese (`vi`). LibreTranslate uses direct language models where available and pivots through English for other supported routes.
+## Development commands
 
-See [README_SETUP.md](README_SETUP.md) for setup details and troubleshooting. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the application design.
+| Command | Purpose |
+|---|---|
+| `make` | Check native dependencies and build the GTK application. |
+| `make check` | Compile-check application and test sources. |
+| `make test` | Run deterministic parser, HTTP, translator and GTK async tests. |
+| `make test-sanitize` | Run tests with AddressSanitizer and UndefinedBehaviorSanitizer. |
+| `make test-integration` | Verify all six real translation directions with LibreTranslate. |
+| `make doctor` | Report native dependencies and local setup/cache state. |
+| `make run` | Prepare the service, launch the app and stop its owned service on exit. |
+| `make clean` | Remove build outputs only. |
 
-The parser currently treats periods as sentence boundaries and protects decimal points such as `3.14`. It does not implement full linguistic abbreviation detection (`M. Dupont` can be split at `M.`), and `!` and `?` do not yet trigger automatic translation. Source-language auto-detection and an in-app history browser are not implemented; successful translations are persisted in local history files.
+The integration test needs a working LibreTranslate service and its models. The unit and GTK mock tests do not require model downloads or Internet access.
+
+See [README_SETUP.md](README_SETUP.md) for setup and troubleshooting, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details, and [docs/DEMO.md](docs/DEMO.md) for a reproducible demonstration.
+
+## Authors and license
+
+Created by Séverine and Huy. Distributed under the MIT License; see [LICENSE](LICENSE).

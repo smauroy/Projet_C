@@ -26,7 +26,7 @@ The first setup requires Internet access for the Python packages and models. Sub
 
 The C application itself stays C11 with GTK4 and GLib. Python is only for LibreTranslate and setup automation. Docker is not required.
 
-In the editor, completed sentences ending with `.` are translated automatically after a short edit-coalescing delay. Text without a final period remains as written until completed; the **Traduire** button is available for a manual whole-document request. The original text remains untouched. `!` and `?` are not currently automatic boundaries, and source-language selection is manual.
+In the editor, sentences ending with `.`, `?`, `!`, `...` or `…` are translated automatically after a short edit-coalescing delay. Rapid punctuation bursts are treated as one ending. Common decimals, abbreviations, initials, URLs and email addresses are handled by lightweight parser heuristics; ambiguous cases may still need manual translation. Text without a recognized final mark remains as written until completed; the **Traduire** button is available for a manual whole-document request. The original text remains untouched, and source-language selection is manual.
 
 ## Commands
 
